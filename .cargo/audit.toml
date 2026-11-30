@@ -35,4 +35,9 @@ ignore = [
     "RUSTSEC-2026-0391",
     "RUSTSEC-2026-0398",
     "RUSTSEC-2026-0403",
+    # curve25519-dalek 4.1.3 via ed25519-dalek (near-crypto, near-cli-rs). Only its
+    # AVX-512 backend is affected, which 4.x uses only when compiled with nightly.
+    # Release binaries are built on stable (rust-toolchain.toml). The fix is in 5.1.0,
+    # which those crates don't allow yet.
+    "RUSTSEC-2026-0620",
 ]
