@@ -29,15 +29,16 @@ ARG DEBIAN_SNAPSHOT=20260918T000000Z
 ARG SOURCE_DATE_EPOCH
 
 # System packages from a fixed snapshot.debian.org date. Same package set as
-# `sourcescan/cargo-near`, so images are drop-in replacements.
+# `sourcescan/cargo-near`, so images are drop-in replacements. The snapshot
+# server often answers 503 or 504 under load, so apt retries more than usual.
 RUN rm -f /etc/apt/sources.list.d/debian.sources \
     && printf '%s\n' \
        "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT} trixie main" \
        "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT} trixie-updates main" \
        "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT} trixie-security main" \
        > /etc/apt/sources.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends \
+    && apt-get -o Acquire::Retries=10 update \
+    && apt-get -o Acquire::Retries=10 install -y --no-install-recommends \
        curl \
        build-essential \
        ca-certificates \
@@ -58,9 +59,13 @@ ENV HOME=/home/near \
 
 # `near-verify-rs` runs the container as the host uid, so the home directory
 # stays world-writable, as in `sourcescan/cargo-near`.
+# rustup lists components in the order they finished installing, which varies
+# between builds, so the list is sorted to keep the image digest stable.
 RUN --mount=type=bind,from=fetch,source=/fetch,target=/fetch \
     /fetch/rustup-init -y --no-modify-path --profile minimal \
        --default-toolchain ${RUST_VERSION} --target wasm32-unknown-unknown \
+    && components=${RUSTUP_HOME}/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu/lib/rustlib/components \
+    && LC_ALL=C sort -o "$components" "$components" \
     && install -m 755 /fetch/cargo-near ${CARGO_HOME}/bin/cargo-near \
     && rm -rf ${RUSTUP_HOME}/tmp/* ${RUSTUP_HOME}/downloads/* \
     && chmod -R a+rwx ${HOME}

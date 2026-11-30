@@ -32,6 +32,8 @@ jobs:
       attestations: write
     strategy:
       fail-fast: false
+      # Parallel builds get rate limited by snapshot.debian.org (503).
+      max-parallel: 1
       matrix:
         # How many Rust minor versions behind the latest stable to build.
         offset: ${{ fromJson(github.event_name == 'schedule' && '[0]' || '[0, 1, 2, 3]') }}
@@ -94,11 +96,17 @@ jobs:
           CARGO_NEAR: ${{ steps.version.outputs.cargo_near }}
           RUST: ${{ steps.version.outputs.rust }}
           TAG: ${{ steps.version.outputs.tag }}
+        # Retries builds that fail, usually on snapshot.debian.org errors.
         run: |
-          docker/build.sh "$CARGO_NEAR" "$RUST" \
-            --tag "$IMAGE:$TAG" \
-            --output type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true \
-            --metadata-file metadata.json
+          for attempt in 1 2 3; do
+            docker/build.sh "$CARGO_NEAR" "$RUST" \
+              --tag "$IMAGE:$TAG" \
+              --output type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true \
+              --metadata-file metadata.json && break
+            [ "$attempt" -lt 3 ] || exit 1
+            echo "::warning::Build attempt $attempt failed, retrying"
+            sleep 60
+          done
           echo "digest=$(jq -r '."containerimage.digest"' metadata.json)" >> "$GITHUB_OUTPUT"
       - if: steps.exists.outputs.exists != 'true'
         uses: actions/attest-build-provenance@v4
@@ -143,9 +151,16 @@ jobs:
           EXPECTED_DIGEST: ${{ steps.reproduce.outputs.digest }}
         run: |
           set -euo pipefail
-          reproduce/docker/build.sh "$CARGO_NEAR" "$RUST" --no-cache \
-            --tag "$IMAGE:$TAG" \
-            --output type=oci,dest=reproduced-image.tar,oci-mediatypes=true,rewrite-timestamp=true
+          # A failed build, usually a snapshot.debian.org error, is retried.
+          # A digest mismatch is not.
+          for attempt in 1 2 3; do
+            reproduce/docker/build.sh "$CARGO_NEAR" "$RUST" --no-cache \
+              --tag "$IMAGE:$TAG" \
+              --output type=oci,dest=reproduced-image.tar,oci-mediatypes=true,rewrite-timestamp=true && break
+            [ "$attempt" -lt 3 ] || exit 1
+            echo "::warning::Build attempt $attempt failed, retrying"
+            sleep 60
+          done
           digest=$(tar -xOf reproduced-image.tar index.json | jq -er '
             .manifests | if length == 1 then .[0].digest else error("Expected one image manifest") end
           ')
