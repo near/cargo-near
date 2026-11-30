@@ -162,14 +162,37 @@ fn execute_git_commands(project_dir: &std::path::Path) -> near_cli_rs::CliResult
         ));
     }
 
-    tracing::info!(target: "near_teach_me", parent: &tracing::Span::none(), "Command execution: `git commit -m init --author='nearprotocol-ci <nearprotocol-ci@near.org>'`");
+    // `--author` only sets the author. Git still needs a committer identity, so
+    // fall back to the same synthetic identity when the user has none configured.
+    let identity_args: Vec<String> = if has_git_committer_identity(project_dir) {
+        vec![]
+    } else {
+        vec![
+            "-c".to_string(),
+            format!("user.name={GIT_IDENTITY_NAME}"),
+            "-c".to_string(),
+            format!("user.email={GIT_IDENTITY_EMAIL}"),
+        ]
+    };
+    let commit_command = format!(
+        "git {}commit -m init --author=\"{GIT_IDENTITY_NAME} <{GIT_IDENTITY_EMAIL}>\"",
+        identity_args
+            .iter()
+            .map(|arg| format!("{arg} "))
+            .collect::<String>(),
+    );
+
+    tracing::info!(target: "near_teach_me", parent: &tracing::Span::none(), "Command execution: `{commit_command}`");
     tracing::Span::current().pb_set_message("Creating initial git commit ...");
     let status = (|| -> std::io::Result<std::process::ExitStatus> {
         let mut child = std::process::Command::new("git")
+            .args(&identity_args)
             .arg("commit")
             .arg("-m")
             .arg("init")
-            .arg("--author=nearprotocol-ci <nearprotocol-ci@near.org>")
+            .arg(format!(
+                "--author={GIT_IDENTITY_NAME} <{GIT_IDENTITY_EMAIL}>"
+            ))
             .current_dir(project_dir)
             .stdin(Stdio::inherit())
             .stdout(Stdio::null())
@@ -191,7 +214,7 @@ fn execute_git_commands(project_dir: &std::path::Path) -> near_cli_rs::CliResult
         }
     })();
     let retry = format!(
-        "Project files were created at '{}'. From that directory, retry the initial commit with:\n  git commit -m init --author=\"nearprotocol-ci <nearprotocol-ci@near.org>\"",
+        "Project files were created at '{}'. From that directory, retry the initial commit with:\n  {commit_command}",
         project_dir.display(),
     );
     let status = status
@@ -205,6 +228,22 @@ fn execute_git_commands(project_dir: &std::path::Path) -> near_cli_rs::CliResult
     }
 
     Ok(())
+}
+
+const GIT_IDENTITY_NAME: &str = "nearprotocol-ci";
+const GIT_IDENTITY_EMAIL: &str = "nearprotocol-ci@near.org";
+
+/// Returns `true` if Git can resolve a committer identity in `project_dir`,
+/// i.e. `git commit` would not fail with "Committer identity unknown".
+fn has_git_committer_identity(project_dir: &std::path::Path) -> bool {
+    std::process::Command::new("git")
+        .arg("var")
+        .arg("GIT_COMMITTER_IDENT")
+        .current_dir(project_dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 struct NewProjectFile {
