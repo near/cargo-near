@@ -39,8 +39,8 @@ names = { version = "0.14.0", default-features = false }
 derive_more = "2"
 shell-words = "1.0.0"
 interactive-clap = "0.3.2"
-near-cli-rs = { version = "0.31.1", default-features = false }
-near-primitives = { version = "0.38.0", default-features = false }
+near-cli-rs = { version = "0.31.1", default-features = false, git = "https://github.com/near/near-cli-rs", branch = "chore/2.15-rc1" }
+near-primitives = { version = "0.39.0-rc.1", default-features = false }
 reqwest = "0.12.5"
 indenter = "0.3"
 tracing-core = "0.1.32"
