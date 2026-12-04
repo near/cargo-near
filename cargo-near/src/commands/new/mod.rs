@@ -288,3 +288,35 @@ const NEW_PROJECT_FILES: &[NewProjectFile] = &[
         content: include_str!("new-project-template/rust-toolchain.toml"),
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::validate_package_name;
+
+    #[test]
+    fn accepts_valid_package_names() {
+        for name in [
+            "my-contract",
+            "my_contract",
+            "_contract",
+            "contract1",
+            "合約",
+            "cafe\u{301}",
+        ] {
+            assert!(
+                validate_package_name(name).is_ok(),
+                "{name} should be accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_package_names() {
+        for name in ["my.contract", "my contract", "1contract", "-contract"] {
+            assert!(
+                validate_package_name(name).is_err(),
+                "{name} should be rejected"
+            );
+        }
+    }
+}
