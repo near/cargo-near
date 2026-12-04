@@ -206,3 +206,58 @@ fn test_reject_reserved_package_names() -> testresult::TestResult<()> {
 
     Ok(())
 }
+
+/// Test that names Cargo rejects as a package name fail before any project file is written
+#[test]
+fn test_reject_invalid_package_names() -> testresult::TestResult<()> {
+    let cases = [
+        (
+            "my.contract",
+            "invalid character `.` in package name: `my.contract`, characters must be Unicode XID characters (numbers, `-`, `_`, or most letters)",
+        ),
+        (
+            "my contract",
+            "invalid character ` ` in package name: `my contract`, characters must be Unicode XID characters (numbers, `-`, `_`, or most letters)",
+        ),
+        (
+            "1contract",
+            "invalid character `1` in package name: `1contract`, the name cannot start with a digit",
+        ),
+        (
+            "-contract",
+            "invalid character `-` in package name: `-contract`, the first character must be a Unicode XID start character (most letters or `_`)",
+        ),
+    ];
+
+    for (invalid_name, expected_error) in cases {
+        let tmp_dir = tempfile::Builder::new()
+            .prefix("cargo_near_new_")
+            .tempdir()?;
+        let out_path = tmp_dir.path().join(invalid_name);
+
+        let scope = cargo_near::commands::new::InteractiveClapContextScopeForNew {
+            project_dir: out_path.clone().into(),
+        };
+        let result = cargo_near::commands::new::NewContext::from_previous_context(
+            cargo_near::GlobalContext {
+                config: Default::default(),
+                offline: false,
+                verbosity: cargo_near::Verbosity::Interactive,
+            },
+            &scope,
+        );
+
+        let error_message = match result {
+            Ok(_) => panic!("Expected error when creating project with name '{invalid_name}'"),
+            Err(err) => err.to_string(),
+        };
+        assert_eq!(error_message, expected_error);
+        assert!(
+            !out_path.exists(),
+            "`{}` should not be created for an invalid package name",
+            out_path.display()
+        );
+    }
+
+    Ok(())
+}
