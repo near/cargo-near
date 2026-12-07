@@ -35,4 +35,8 @@ ignore = [
     "RUSTSEC-2026-0391",
     "RUSTSEC-2026-0398",
     "RUSTSEC-2026-0403",
+    # curve25519-dalek 4 via ed25519-dalek 2 (near-crypto, near-cli-rs); fixed only in 5.1.
+    # The affected AVX-512 backend is compiled only with a nightly compiler
+    # (`cfg(all(curve25519_dalek_backend = "simd", nightly))`), and cargo-near builds on stable.
+    "RUSTSEC-2026-0620",
 ]
