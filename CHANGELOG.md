@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0](https://github.com/near/cargo-near/compare/cargo-near-v0.23.0...cargo-near-v0.24.0) - 2026-12-08
+
+### Other
+
+- *(deps)* update nearcore deps to 2.15.0 ([#495](https://github.com/near/cargo-near/pull/495))
+
 ## [0.23.0](https://github.com/near/cargo-near/compare/cargo-near-v0.22.0...cargo-near-v0.23.0) - 2026-11-05
 
 ### Added
