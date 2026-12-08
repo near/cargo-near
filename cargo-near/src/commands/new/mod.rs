@@ -162,15 +162,21 @@ fn execute_git_commands(project_dir: &std::path::Path) -> near_cli_rs::CliResult
         ));
     }
 
-    tracing::info!(target: "near_teach_me", parent: &tracing::Span::none(), "Command execution: `git commit -m init --author='nearprotocol-ci <nearprotocol-ci@near.org>'`");
+    // `--author` only sets the author. Git still needs a committer identity, so
+    // fall back to the same synthetic identity when the user has none configured.
+    let identity_args = identity_args(git_command(project_dir));
+    let commit_command = format!(
+        "git {}commit -m init --author=\"{GIT_IDENTITY_NAME} <{GIT_IDENTITY_EMAIL}>\"",
+        identity_args
+            .iter()
+            .map(|arg| format!("{arg} "))
+            .collect::<String>(),
+    );
+
+    tracing::info!(target: "near_teach_me", parent: &tracing::Span::none(), "Command execution: `{commit_command}`");
     tracing::Span::current().pb_set_message("Creating initial git commit ...");
     let status = (|| -> std::io::Result<std::process::ExitStatus> {
-        let mut child = std::process::Command::new("git")
-            .arg("commit")
-            .arg("-m")
-            .arg("init")
-            .arg("--author=nearprotocol-ci <nearprotocol-ci@near.org>")
-            .current_dir(project_dir)
+        let mut child = initial_commit_command(git_command(project_dir), &identity_args)
             .stdin(Stdio::inherit())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -191,7 +197,7 @@ fn execute_git_commands(project_dir: &std::path::Path) -> near_cli_rs::CliResult
         }
     })();
     let retry = format!(
-        "Project files were created at '{}'. From that directory, retry the initial commit with:\n  git commit -m init --author=\"nearprotocol-ci <nearprotocol-ci@near.org>\"",
+        "Project files were created at '{}'. From that directory, retry the initial commit with:\n  {commit_command}",
         project_dir.display(),
     );
     let status = status
@@ -205,6 +211,54 @@ fn execute_git_commands(project_dir: &std::path::Path) -> near_cli_rs::CliResult
     }
 
     Ok(())
+}
+
+const GIT_IDENTITY_NAME: &str = "nearprotocol-ci";
+const GIT_IDENTITY_EMAIL: &str = "nearprotocol-ci@near.org";
+
+fn git_command(project_dir: &std::path::Path) -> std::process::Command {
+    let mut git = std::process::Command::new("git");
+    git.current_dir(project_dir);
+    git
+}
+
+/// Returns `true` if Git can resolve a committer identity,
+/// i.e. `git commit` would not fail with "Committer identity unknown".
+fn has_git_committer_identity(mut git: std::process::Command) -> bool {
+    git.arg("var")
+        .arg("GIT_COMMITTER_IDENT")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// `-c` arguments that supply a committer identity when Git has none configured.
+fn identity_args(git: std::process::Command) -> Vec<String> {
+    if has_git_committer_identity(git) {
+        vec![]
+    } else {
+        vec![
+            "-c".to_string(),
+            format!("user.name={GIT_IDENTITY_NAME}"),
+            "-c".to_string(),
+            format!("user.email={GIT_IDENTITY_EMAIL}"),
+        ]
+    }
+}
+
+fn initial_commit_command(
+    mut git: std::process::Command,
+    identity_args: &[String],
+) -> std::process::Command {
+    git.args(identity_args)
+        .arg("commit")
+        .arg("-m")
+        .arg("init")
+        .arg(format!(
+            "--author={GIT_IDENTITY_NAME} <{GIT_IDENTITY_EMAIL}>"
+        ));
+    git
 }
 
 struct NewProjectFile {
@@ -254,3 +308,99 @@ const NEW_PROJECT_FILES: &[NewProjectFile] = &[
         content: include_str!("new-project-template/rust-toolchain.toml"),
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `git` command running in `repo` that ignores the user's and system's
+    /// Git config and identity environment variables.
+    fn isolated_git(repo: &std::path::Path, home: &std::path::Path) -> std::process::Command {
+        let mut git = git_command(repo);
+        git.env("HOME", home)
+            .env("GIT_CONFIG_GLOBAL", home.join(".gitconfig"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("GIT_AUTHOR_NAME")
+            .env_remove("GIT_AUTHOR_EMAIL")
+            .env_remove("GIT_COMMITTER_NAME")
+            .env_remove("GIT_COMMITTER_EMAIL")
+            .env_remove("EMAIL")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        git
+    }
+
+    fn run(mut git: std::process::Command, args: &[&str]) {
+        assert!(git.args(args).status().unwrap().success(), "git {args:?}");
+    }
+
+    /// A fresh repo with one staged file, where Git may not guess an identity
+    /// from the hostname (`user.useConfigOnly`).
+    fn staged_repo() -> (tempfile::TempDir, tempfile::TempDir) {
+        let repo = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join(".gitconfig"), "").unwrap();
+        run(isolated_git(repo.path(), home.path()), &["init"]);
+        run(
+            isolated_git(repo.path(), home.path()),
+            &["config", "user.useConfigOnly", "true"],
+        );
+        // Signing could prompt or fail in the isolated environment.
+        run(
+            isolated_git(repo.path(), home.path()),
+            &["config", "commit.gpgSign", "false"],
+        );
+        std::fs::write(repo.path().join("file"), "").unwrap();
+        run(isolated_git(repo.path(), home.path()), &["add", "-A"]);
+        (repo, home)
+    }
+
+    fn head_committer(repo: &std::path::Path, home: &std::path::Path) -> String {
+        let output = isolated_git(repo, home)
+            .args(["log", "-1", "--format=%cn <%ce>"])
+            .stdout(Stdio::piped())
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    #[test]
+    fn initial_commit_falls_back_to_identity_when_none_configured() {
+        let (repo, home) = staged_repo();
+        let git = || isolated_git(repo.path(), home.path());
+
+        assert!(!has_git_committer_identity(git()));
+        let identity_args = identity_args(git());
+        assert!(!identity_args.is_empty());
+
+        let status = initial_commit_command(git(), &identity_args)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(
+            head_committer(repo.path(), home.path()),
+            format!("{GIT_IDENTITY_NAME} <{GIT_IDENTITY_EMAIL}>")
+        );
+    }
+
+    #[test]
+    fn initial_commit_keeps_configured_identity() {
+        let (repo, home) = staged_repo();
+        let git = || isolated_git(repo.path(), home.path());
+        run(git(), &["config", "user.name", "Jane Doe"]);
+        run(git(), &["config", "user.email", "jane@example.com"]);
+
+        assert!(has_git_committer_identity(git()));
+        let identity_args = identity_args(git());
+        assert!(identity_args.is_empty());
+
+        let status = initial_commit_command(git(), &identity_args)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(
+            head_committer(repo.path(), home.path()),
+            "Jane Doe <jane@example.com>"
+        );
+    }
+}
