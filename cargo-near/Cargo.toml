@@ -58,6 +58,7 @@ self_update = { version = "0.42", default-features = false, features = [
     "compression-flate2",
 ] }
 semver = "1"
+unicode-xid = "0.2.6"
 
 [dev-dependencies]
 tracing-test = "0.2.5"

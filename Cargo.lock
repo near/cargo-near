@@ -444,6 +444,7 @@ dependencies = [
  "tracing-log",
  "tracing-subscriber",
  "tracing-test",
+ "unicode-xid",
 ]
 
 [[package]]
