@@ -3152,8 +3152,9 @@ dependencies = [
 
 [[package]]
 name = "near-cli-rs"
-version = "0.31.1"
-source = "git+https://github.com/near/near-cli-rs?rev=a88d0795efeac74382dcad5dde6a8dbeadfdadd7#a88d0795efeac74382dcad5dde6a8dbeadfdadd7"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "984fd632a40015fbec08fea86f0ac42872ce01efbdb8dc3345f138c417afd405"
 dependencies = [
  "aws-lc-rs",
  "bip39",
