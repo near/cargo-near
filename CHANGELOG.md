@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.23.1](https://github.com/near/cargo-near/compare/cargo-near-v0.23.0...cargo-near-v0.23.1) - 2026-12-08
+## [0.24.0](https://github.com/near/cargo-near/compare/cargo-near-v0.23.0...cargo-near-v0.24.0) - 2026-12-08
 
 ### Other
 
