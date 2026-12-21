@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.1](https://github.com/near/cargo-near/compare/cargo-near-v0.24.0...cargo-near-v0.24.1) - 2026-12-21
+
+### Other
+
+- update the template to include latest versions of cargo-near docker image and near-sdk ([#501](https://github.com/near/cargo-near/pull/501))
+- update `cargo near new` template `image` and `image_digest` ([#482](https://github.com/near/cargo-near/pull/482))
+- bump `cargo near new` template to near-sdk 5.32.0 ([#498](https://github.com/near/cargo-near/pull/498))
+
 ## [0.24.0](https://github.com/near/cargo-near/compare/cargo-near-v0.23.0...cargo-near-v0.24.0) - 2026-12-08
 
 ### Other
