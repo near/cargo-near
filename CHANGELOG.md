@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.2](https://github.com/near/cargo-near/compare/cargo-near-v0.24.1...cargo-near-v0.24.2) - 2026-12-25
+
+### Other
+
+- update `cargo near new` template `image` and `image_digest` ([#502](https://github.com/near/cargo-near/pull/502))
+
 ## [0.24.1](https://github.com/near/cargo-near/compare/cargo-near-v0.24.0...cargo-near-v0.24.1) - 2026-12-21
 
 ### Other
