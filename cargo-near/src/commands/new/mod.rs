@@ -5,6 +5,7 @@ use color_eyre::{
     eyre::{ContextCompat, WrapErr},
 };
 use tracing_indicatif::span_ext::IndicatifSpanExt;
+use unicode_xid::UnicodeXID;
 
 use crate::posthog_tracking;
 
@@ -56,6 +57,8 @@ impl NewContext {
             ));
         }
 
+        validate_package_name(project_name)?;
+
         for new_project_file in NEW_PROJECT_FILES {
             let new_file_path = project_dir.join(new_project_file.file_path);
             std::fs::create_dir_all(new_file_path.parent().wrap_err_with(|| {
@@ -100,6 +103,37 @@ impl NewContext {
 
         Ok(Self)
     }
+}
+
+/// Applies Cargo's package name rule before any file is written. Otherwise the
+/// invalid name is only caught by `cargo update`, after the project directory
+/// has been created.
+fn validate_package_name(name: &str) -> color_eyre::eyre::Result<()> {
+    let invalid_character = |ch: char, reason: &str| {
+        color_eyre::eyre::eyre!("invalid character `{ch}` in package name: `{name}`, {reason}")
+    };
+    let mut chars = name.chars();
+    if let Some(first) = chars.next() {
+        if first.is_ascii_digit() {
+            return Err(invalid_character(
+                first,
+                "the name cannot start with a digit",
+            ));
+        }
+        if !(first.is_xid_start() || first == '_') {
+            return Err(invalid_character(
+                first,
+                "the first character must be a Unicode XID start character (most letters or `_`)",
+            ));
+        }
+    }
+    if let Some(ch) = chars.find(|&ch| !(ch.is_xid_continue() || ch == '-')) {
+        return Err(invalid_character(
+            ch,
+            "characters must be Unicode XID characters (numbers, `-`, `_`, or most letters)",
+        ));
+    }
+    Ok(())
 }
 
 #[tracing::instrument(target = "tracing_instrument", name = "Preparing project:", skip_all)]
@@ -254,3 +288,35 @@ const NEW_PROJECT_FILES: &[NewProjectFile] = &[
         content: include_str!("new-project-template/rust-toolchain.toml"),
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::validate_package_name;
+
+    #[test]
+    fn accepts_valid_package_names() {
+        for name in [
+            "my-contract",
+            "my_contract",
+            "_contract",
+            "contract1",
+            "合約",
+            "cafe\u{301}",
+        ] {
+            assert!(
+                validate_package_name(name).is_ok(),
+                "{name} should be accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_package_names() {
+        for name in ["my.contract", "my contract", "1contract", "-contract"] {
+            assert!(
+                validate_package_name(name).is_err(),
+                "{name} should be rejected"
+            );
+        }
+    }
+}
